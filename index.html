@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+<meta charset="UTF-8">
+<title>GravitySwitch</title>
+<style>
+body {
+    margin: 0;
+    overflow: hidden;
+    background: linear-gradient(#0a0a14, #141428);
+    font-family: Arial, sans-serif;
+}
+canvas {
+    display: block;
+    margin: 0 auto;
+    background: #0f172a;
+}
+#ui {
+    position: absolute;
+    width: 100%;
+    top: 10px;
+    text-align: center;
+    color: white;
+    font-size: 20px;
+}
+#progressContainer {
+    position: absolute;
+    top: 45px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 70%;
+    height: 10px;
+    background: #222;
+}
+#progressBar {
+    width: 0%;
+    height: 100%;
+    background: linear-gradient(to right, cyan, magenta);
+}
+#endScreen {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+    color: white;
+    display: none;
+}
+button {
+    padding: 10px 20px;
+    font-size: 18px;
+    margin-top: 20px;
+    cursor: pointer;
+}
+</style>
+</head>
+<body>
+
+<div id="ui">Attempt <span id="attempt">1</span></div>
+<div id="progressContainer"><div id="progressBar"></div></div>
+<div id="endScreen">
+    <h1 id="endText"></h1>
+    <button onclick="resetGame()">Play Again?</button>
+</div>
+
+<canvas id="game" width="900" height="500"></canvas>
+
+<audio id="music"
+src="https://cdn.pixabay.com/audio/2022/03/15/audio_c8f1a2b2f7.mp3"
+loop></audio>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const music = document.getElementById("music");
+const progressBar = document.getElementById("progressBar");
+const attemptText = document.getElementById("attempt");
+const endScreen = document.getElementById("endScreen");
+const endText = document.getElementById("endText");
+
+let gravity = 0.7;
+let speed = 5;
+let gameOver = false;
+let levelComplete = false;
+let attempt = 1;
+let distance = 0;
+let levelLength = 5000;
+let musicStarted = false;
+
+const ball = {
+    x: 200,
+    y: 250,
+    r: 18,
+    dy: 0,
+    gravityDir: 1,
+    rotation: 0
+};
+
+const spikes = [];
+
+/* 🔥 ENNALTA MÄÄRITELTY LEVEL */
+const levelData = [
+    600, 900, 1200,
+    1600, 1800,
+    2200, 2600,
+    3000, 3300, 3600
+];
+
+function startMusicOnce() {
+    if (!musicStarted) {
+        music.play().catch(()=>{});
+        musicStarted = true;
+    }
+}
+
+function flipGravity() {
+    if (gameOver || levelComplete) return;
+    ball.gravityDir *= -1;
+}
+
+function spawnSpike() {
+    const top = Math.random() > 0.5;
+    spikes.push({
+        x: canvas.width,
+        y: top ? 0 : canvas.height - 60,
+        size: 60,
+        top: top
+    });
+}
+
+function resetGame() {
+    spikes.length = 0;
+    ball.y = 250;
+    ball.dy = 0;
+    ball.gravityDir = 1;
+    distance = 0;
+    gameOver = false;
+    levelComplete = false;
+    endScreen.style.display = "none";
+    attempt++;
+    attemptText.textContent = attempt;
+    music.currentTime = 0;
+    music.play();
+}
+
+document.addEventListener("keydown", e => {
+    if (e.code === "Space" || e.code === "KeyW") {
+        startMusicOnce();
+        flipGravity();
+    }
+});
+
+canvas.addEventListener("click", () => {
+    startMusicOnce();
+    flipGravity();
+});
+
+function update() {
+    if (gameOver || levelComplete) return;
+
+    ball.dy += gravity * ball.gravityDir;
+    ball.y += ball.dy;
+    ball.rotation += 0.15 * ball.gravityDir;
+
+    if (ball.y + ball.r > canvas.height) {
+        ball.y = canvas.height - ball.r;
+        ball.dy = 0;
+    }
+    if (ball.y - ball.r < 0) {
+        ball.y = ball.r;
+        ball.dy = 0;
+    }
+
+    distance += speed;
+
+    /* Spawnataan levelData perusteella */
+    levelData.forEach(d => {
+        if (Math.abs(distance - d) < speed) {
+            spawnSpike();
+        }
+    });
+
+    spikes.forEach(spike => spike.x -= speed);
+
+    spikes.forEach(spike => {
+        if (
+            ball.x + ball.r > spike.x &&
+            ball.x - ball.r < spike.x + spike.size &&
+            ball.y + ball.r > spike.y &&
+            ball.y - ball.r < spike.y + spike.size
+        ) {
+            gameOver = true;
+            endText.textContent = "Game Over!";
+            endScreen.style.display = "block";
+            music.pause();
+        }
+    });
+
+    /* LEVEL COMPLETE */
+    if (distance >= levelLength) {
+        levelComplete = true;
+        endText.textContent = "LEVEL COMPLETED!";
+        endScreen.style.display = "block";
+        music.pause();
+    }
+
+    progressBar.style.width =
+        (distance / levelLength * 100) + "%";
+}
+
+function drawBall() {
+    ctx.save();
+    ctx.translate(ball.x, ball.y);
+    ctx.rotate(ball.rotation);
+    ctx.beginPath();
+    ctx.arc(0,0,ball.r,0,Math.PI*2);
+    ctx.fillStyle = "#00ffff";
+    ctx.fill();
+    ctx.restore();
+}
+
+function drawSpikes() {
+    ctx.fillStyle = "#ff00ff";
+    spikes.forEach(spike => {
+        ctx.beginPath();
+        if (spike.top) {
+            ctx.moveTo(spike.x, spike.y);
+            ctx.lineTo(spike.x + spike.size/2, spike.y + spike.size);
+            ctx.lineTo(spike.x + spike.size, spike.y);
+        } else {
+            ctx.moveTo(spike.x, spike.y + spike.size);
+            ctx.lineTo(spike.x + spike.size/2, spike.y);
+            ctx.lineTo(spike.x + spike.size, spike.y + spike.size);
+        }
+        ctx.closePath();
+        ctx.fill();
+    });
+}
+
+function loop() {
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    update();
+    drawSpikes();
+    drawBall();
+    requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+</body>
+</html>
