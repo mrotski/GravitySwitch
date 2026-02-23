@@ -2,246 +2,236 @@
 <html lang="fi">
 <head>
 <meta charset="UTF-8">
-<title>GravitySwitch</title>
+<title>GD Ball Mode</title>
 <style>
-body {
-    margin: 0;
-    overflow: hidden;
-    background: linear-gradient(#0a0a14, #141428);
-    font-family: Arial, sans-serif;
-}
-canvas {
-    display: block;
-    margin: 0 auto;
-    background: #0f172a;
-}
-#ui {
-    position: absolute;
-    width: 100%;
-    top: 10px;
-    text-align: center;
-    color: white;
-    font-size: 20px;
-}
-#progressContainer {
-    position: absolute;
-    top: 45px;
-    left: 50%;
-    transform: translateX(-50%);
-    width: 70%;
-    height: 10px;
-    background: #222;
-}
-#progressBar {
-    width: 0%;
-    height: 100%;
-    background: linear-gradient(to right, cyan, magenta);
-}
-#endScreen {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    text-align: center;
-    color: white;
-    display: none;
-}
-button {
-    padding: 10px 20px;
-    font-size: 18px;
-    margin-top: 20px;
-    cursor: pointer;
-}
+body { margin:0; overflow:hidden; background:#0a0a14; font-family:Arial,sans-serif; }
+canvas { display:block; margin:0 auto; background:#0f172a; }
+#menu,#endScreen { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); text-align:center; color:white; }
+button { padding:12px 25px; font-size:18px; margin:10px; cursor:pointer; border:none; background:#111; color:cyan; border:2px solid cyan; }
+button:hover { background:cyan; color:black; }
+#ui,#progressContainer { display:none; }
+#progressContainer { position:absolute; top:45px; left:50%; transform:translateX(-50%); width:70%; height:10px; background:#222; }
+#progressBar { width:0%; height:100%; background:linear-gradient(to right, cyan, magenta); }
 </style>
 </head>
 <body>
 
+<div id="menu">
+    <h1>Gravity Ball</h1>
+    <button onclick="startGame(1)">Gravity Alpha</button>
+    <button onclick="startGame(2)">Gettin' Sweatier</button>
+    <button onclick="startGame(3)">Breaktrough</button>
+    <button onclick="startGame(4)">Electrotop</button>
+    <button onclick="startGame(5)">Do Not Disturb</button>
+</div>
+
 <div id="ui">Attempt <span id="attempt">1</span></div>
 <div id="progressContainer"><div id="progressBar"></div></div>
-<div id="endScreen">
+
+<div id="endScreen" style="display:none;">
     <h1 id="endText"></h1>
-    <button onclick="resetGame()">Play Again?</button>
+    <button onclick="backToMenu()">Back to Menu</button>
 </div>
 
 <canvas id="game" width="900" height="500"></canvas>
 
-<audio id="music"
-src="https://cdn.pixabay.com/audio/2022/03/15/audio_c8f1a2b2f7.mp3"
-loop></audio>
-
 <script>
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
-const music = document.getElementById("music");
+
+const menu = document.getElementById("menu");
+const ui = document.getElementById("ui");
+const progressContainer = document.getElementById("progressContainer");
 const progressBar = document.getElementById("progressBar");
-const attemptText = document.getElementById("attempt");
 const endScreen = document.getElementById("endScreen");
 const endText = document.getElementById("endText");
 
 let gravity = 0.7;
 let speed = 5;
+let difficulty = 1;
+let distance = 0;
+let levelLength = 4000;
 let gameOver = false;
 let levelComplete = false;
 let attempt = 1;
-let distance = 0;
-let levelLength = 5000;
-let musicStarted = false;
+let gameStarted = false;
+let zoomScale = 1;
 
-const ball = {
-    x: 200,
-    y: 250,
-    r: 18,
-    dy: 0,
-    gravityDir: 1,
-    rotation: 0
-};
+const ball = { x: 200, y: 250, r: 18, dy: 0, gravityDir: 1, rotation: 0 };
+let spikes = [];
+let levelData = [];
+let spawned = []; // track which spikes already spawned
 
-const spikes = [];
-
-/* 🔥 ENNALTA MÄÄRITELTY LEVEL */
-const levelData = [
-    600, 900, 1200,
-    1600, 1800,
-    2200, 2600,
-    3000, 3300, 3600
+const difficultyColors = [
+    ["#00ffff","#ff00ff"], // Gravity Alpha
+    ["#a6ff00","#ffff00"], // Gettin' Sweatier
+    ["#ffb300","#ff3d00"], // Breaktrough
+    ["#b200ff","#ff61ff"], // Electrotop
+    ["#ff0000","#ffffff"]  // Do Not Disturb
 ];
 
-function startMusicOnce() {
-    if (!musicStarted) {
-        music.play().catch(()=>{});
-        musicStarted = true;
+function generateLevel(diff){
+    levelData = [];
+    spawned = [];
+    let spacing, length;
+    switch(diff){
+        case 1: spacing=700; length=5000; speed=4.5; break;
+        case 2: spacing=600; length=6000; speed=5; break;
+        case 3: spacing=500; length=7000; speed=5.5; break;
+        case 4: spacing=420; length=8000; speed=6; break;
+        case 5: spacing=350; length=9000; speed=6.5; break;
     }
+    for(let i=600;i<length;i+=spacing){
+        levelData.push(i);
+        spawned.push(false);
+    }
+    levelLength = levelData[levelData.length-1]+800;
 }
 
-function flipGravity() {
-    if (gameOver || levelComplete) return;
-    ball.gravityDir *= -1;
+function startGame(diff){
+    difficulty = diff;
+    generateLevel(diff);
+    menu.style.display = "none";
+    ui.style.display = "block";
+    progressContainer.style.display = "block";
+    endScreen.style.display = "none";
+    resetGame();
+    gameStarted = true;
 }
 
-function spawnSpike() {
-    const top = Math.random() > 0.5;
-    spikes.push({
-        x: canvas.width,
-        y: top ? 0 : canvas.height - 60,
-        size: 60,
-        top: top
-    });
+function backToMenu(){
+    endScreen.style.display = "none";
+    menu.style.display = "block";
+    ui.style.display = "none";
+    progressContainer.style.display = "none";
+    attempt++;
 }
 
-function resetGame() {
-    spikes.length = 0;
+function resetGame(){
+    spikes = [];
     ball.y = 250;
     ball.dy = 0;
     ball.gravityDir = 1;
     distance = 0;
     gameOver = false;
     levelComplete = false;
-    endScreen.style.display = "none";
-    attempt++;
-    attemptText.textContent = attempt;
-    music.currentTime = 0;
-    music.play();
+    zoomScale = 1;
 }
 
-document.addEventListener("keydown", e => {
-    if (e.code === "Space" || e.code === "KeyW") {
-        startMusicOnce();
-        flipGravity();
+document.addEventListener("keydown", e=>{
+    if(!gameStarted || gameOver || levelComplete) return;
+    if(e.code==="Space"||e.code==="KeyW") ball.gravityDir*=-1;
+});
+
+canvas.addEventListener("click",()=>{
+    if(gameStarted && !gameOver && !levelComplete) ball.gravityDir*=-1;
+});
+
+function spawnSpike(index){
+    if(difficulty<3){
+        const top = Math.random()>0.5;
+        spikes.push({ x: canvas.width, y: top?0:canvas.height-60, size:60, top });
+    }else{
+        const doubleChance = Math.random();
+        if(doubleChance<0.3){
+            spikes.push({ x: canvas.width, y:0, size:60, top:true });
+            spikes.push({ x: canvas.width, y:canvas.height-60, size:60, top:false });
+        }else{
+            const top = Math.random()>0.5;
+            spikes.push({ x: canvas.width, y:top?0:canvas.height-60, size:60, top });
+        }
     }
-});
+}
 
-canvas.addEventListener("click", () => {
-    startMusicOnce();
-    flipGravity();
-});
+function update(){
+    if(!gameStarted) return;
+    if(gameOver || levelComplete) return;
 
-function update() {
-    if (gameOver || levelComplete) return;
-
-    ball.dy += gravity * ball.gravityDir;
+    ball.dy += gravity*ball.gravityDir;
     ball.y += ball.dy;
-    ball.rotation += 0.15 * ball.gravityDir;
+    ball.rotation += 0.15*ball.gravityDir;
 
-    if (ball.y + ball.r > canvas.height) {
-        ball.y = canvas.height - ball.r;
-        ball.dy = 0;
-    }
-    if (ball.y - ball.r < 0) {
-        ball.y = ball.r;
-        ball.dy = 0;
-    }
+    if(ball.y+ball.r>canvas.height){ ball.y=canvas.height-ball.r; ball.dy=0; }
+    if(ball.y-ball.r<0){ ball.y=ball.r; ball.dy=0; }
 
     distance += speed;
 
-    /* Spawnataan levelData perusteella */
-    levelData.forEach(d => {
-        if (Math.abs(distance - d) < speed) {
-            spawnSpike();
+    // Spawn spikes only once per entry
+    levelData.forEach((d,i)=>{
+        if(!spawned[i] && distance>=d){
+            spawnSpike(i);
+            spawned[i] = true;
         }
     });
 
-    spikes.forEach(spike => spike.x -= speed);
-
-    spikes.forEach(spike => {
-        if (
-            ball.x + ball.r > spike.x &&
-            ball.x - ball.r < spike.x + spike.size &&
-            ball.y + ball.r > spike.y &&
-            ball.y - ball.r < spike.y + spike.size
-        ) {
-            gameOver = true;
-            endText.textContent = "Game Over!";
-            endScreen.style.display = "block";
-            music.pause();
-        }
-    });
-
-    /* LEVEL COMPLETE */
-    if (distance >= levelLength) {
-        levelComplete = true;
-        endText.textContent = "LEVEL COMPLETED!";
-        endScreen.style.display = "block";
-        music.pause();
+    // Move spikes and remove off-screen
+    for(let i=spikes.length-1;i>=0;i--){
+        spikes[i].x -= speed;
+        if(spikes[i].x+spikes[i].size<0) spikes.splice(i,1);
     }
 
-    progressBar.style.width =
-        (distance / levelLength * 100) + "%";
+    // Collision
+    spikes.forEach(s=>{
+        if(ball.x+ball.r>s.x && ball.x-ball.r<s.x+s.size && ball.y+ball.r>s.y && ball.y-ball.r<s.y+s.size){
+            gameOver=true;
+            endText.textContent="Game Over!";
+            endScreen.style.display="block";
+        }
+    });
+
+    // Level complete
+    if(distance>=levelLength && spikes.length===0){
+        levelComplete=true;
+        endText.textContent="LEVEL COMPLETED!";
+        endScreen.style.display="block";
+    }
+
+    progressBar.style.width=(distance/levelLength*100)+"%";
+
+    // Smooth zoom-in effect on level complete
+    if(levelComplete && zoomScale<1.5) zoomScale+=0.02;
 }
 
-function drawBall() {
+function drawBall(){
     ctx.save();
-    ctx.translate(ball.x, ball.y);
+    ctx.translate(ball.x,ball.y);
     ctx.rotate(ball.rotation);
-    ctx.beginPath();
-    ctx.arc(0,0,ball.r,0,Math.PI*2);
-    ctx.fillStyle = "#00ffff";
-    ctx.fill();
+    const colors = difficultyColors[difficulty-1];
+    const grad = ctx.createRadialGradient(0,0,2,0,0,ball.r);
+    grad.addColorStop(0,colors[0]);
+    grad.addColorStop(1,colors[1]);
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(0,0,ball.r,0,Math.PI*2); ctx.fill();
     ctx.restore();
 }
 
-function drawSpikes() {
-    ctx.fillStyle = "#ff00ff";
-    spikes.forEach(spike => {
+function drawSpikes(){
+    const colors = difficultyColors[difficulty-1];
+    ctx.fillStyle = colors[1];
+    spikes.forEach(s=>{
         ctx.beginPath();
-        if (spike.top) {
-            ctx.moveTo(spike.x, spike.y);
-            ctx.lineTo(spike.x + spike.size/2, spike.y + spike.size);
-            ctx.lineTo(spike.x + spike.size, spike.y);
-        } else {
-            ctx.moveTo(spike.x, spike.y + spike.size);
-            ctx.lineTo(spike.x + spike.size/2, spike.y);
-            ctx.lineTo(spike.x + spike.size, spike.y + spike.size);
-        }
-        ctx.closePath();
-        ctx.fill();
+        if(s.top){ ctx.moveTo(s.x,s.y); ctx.lineTo(s.x+s.size/2,s.y+s.size); ctx.lineTo(s.x+s.size,s.y); }
+        else{ ctx.moveTo(s.x,s.y+s.size); ctx.lineTo(s.x+s.size/2,s.y); ctx.lineTo(s.x+s.size,s.y+s.size); }
+        ctx.closePath(); ctx.fill();
     });
 }
 
-function loop() {
+function loop(){
     ctx.clearRect(0,0,canvas.width,canvas.height);
+
+    if(levelComplete){
+        ctx.save();
+        ctx.translate(canvas.width/2,canvas.height/2);
+        ctx.scale(zoomScale,zoomScale);
+        ctx.translate(-canvas.width/2,-canvas.height/2);
+    }
+
     update();
     drawSpikes();
     drawBall();
+
+    if(levelComplete) ctx.restore();
+
     requestAnimationFrame(loop);
 }
 
